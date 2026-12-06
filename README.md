@@ -43,8 +43,10 @@ flowchart LR
 | `scripts/nav_bridge.py` | **纯导航桥接节点**（不依赖视觉/舵机，开箱即飞） |
 | `scripts/mission_nav_deliver.py` | 完整任务主控（航点扫描 + 视觉对准 + 舵机投放 + H 标降落） |
 | `scripts/vision_rknn.py` | RK3588 三核 NPU YOLOv8 实时检测节点 |
+| `firmware/MicoAir743_PX4_1.13.3.px4` | 微空 MicoAir743 V1 实测 PX4 1.13.3 飞控固件（QGC 自定义刷入） |
 | `firmware/pico_servo_main.py` | 树莓派 Pico 360° 舵机控制固件（MicroPython） |
 | `models/116.rknn` | 五类靶标 YOLOv8 INT8 量化模型（640×640） |
+| `tools/deb/` | 机载辅助 `.deb`（Clash Verge / NoMachine）隔离存放与一键安装脚本 |
 
 ---
 
@@ -102,10 +104,17 @@ git clone https://github.com/cartographer-project/cartographer_ros.git
 cd <carto_ws> && catkin_make_isolated --install --use-ninja
 source install_isolated/setup.bash
 
-# MAVROS（以及不想源码编译时，切片/Cartographer/move_base 也可直接用 apt 一键装）：
+# MAVROS 及地理坐标数据集（首次必须运行 GeographicLib 脚本，否则 MAVROS 启动报错）
 sudo apt install ros-noetic-mavros ros-noetic-mavros-extras
-# 可选二进制替代：sudo apt install ros-noetic-pointcloud-to-laserscan ros-noetic-cartographer-ros ros-noetic-navigation
+wget https://raw.githubusercontent.com/mavlink/mavros/master/mavros/scripts/install_geographiclib_datasets.sh
+chmod u+x install_geographiclib_datasets.sh
+sudo ./install_geographiclib_datasets.sh
+
+# 可选：不想源码编译时，切片/Cartographer/move_base 也可直接用 apt 安装二进制包
+# sudo apt install ros-noetic-pointcloud-to-laserscan ros-noetic-cartographer-ros ros-noetic-navigation
 ```
+
+> 机载端远程调试（NoMachine）与网络代理（Clash Verge）见隔离目录 [tools/deb/README.md](tools/deb/README.md)（`sudo dpkg -i xxx.deb` 安装，`sudo dpkg -r <包名>` 卸载）。
 
 ### 2. 配置雷达网络与飞控参数
 
@@ -115,10 +124,23 @@ sudo apt install ros-noetic-mavros ros-noetic-mavros-extras
 2. 将 `config/livox/MID360l_config.json`（旧版驱动用 `MID360s_config.json`）中 `lidar_configs[].ip` 改为你的实际雷达 IP（`192.168.1.1XX`），`host_ip` 改为机载网口 IP，然后覆盖到 `livox_ros_driver2/config/` 下。
 3. Mid-360L **默认不响应 ICMP `ping`**，连通性以 `/livox/lidar` 是否有数据为准。
 
-**PX4 参数要点**：
+**PX4 固件与 QGC 参数调试（PX4 v1.13.3）**：
 
-- EKF2 位置与高度主源设为外部视觉里程计（`EKF2_AID_MASK` 启用外部视觉位置/偏航，`EKF2_HGT_MODE` 选 Vision），气压计仅作备份；
-- 室内关闭磁罗盘融合；开启 `COM_OBS_AVOID`；建议限倾角 25°、自主水平速度 ≤1.5 m/s，配置通信中断 2 s 自动退出 OFFBOARD 悬停缓降。
+USB 连接飞控后打开 **QGroundControl（QGC）**：
+1. （可选）进入 `Vehicle Setup → Firmware`，勾选 `Advanced settings → Custom firmware file`，刷入 `firmware/MicoAir743_PX4_1.13.3.px4`。
+2. 进入 `Vehicle Setup → Parameters`，逐项搜索并设置以下参数，改完后点击右上角 `Tools → Reboot Vehicle` 重启生效：
+
+| 参数名 | 实测设定值 | 说明 |
+|---|---|---|
+| `EKF2_AID_MASK` | **`24`** | 位掩码 `8 + 16`：仅启用 **外部视觉位置（bit 3=8）+ 外部视觉偏航（bit 4=16）**，不勾选 GPS |
+| `EKF2_HGT_MODE` | **`3`**（Vision） | 以三维雷达 Z 轴高度为主高度源，气压计仅作备份 |
+| `EKF2_MAG_TYPE` | **`5`**（None） | 室内关闭磁罗盘融合，避免钢结构与电调磁场干扰 |
+| `EKF2_EV_DELAY` | `0` | 外部视觉时间戳延迟补偿（ms，按实测链路微调） |
+| `COM_OBS_AVOID` | **`1`** | 开启避障开关 |
+| `COM_OF_LOSS_T` | **`2.0`** | OFFBOARD 指令中断 2 s 自动触发失控保护（悬停/缓降） |
+| `MPC_TILTMAX_AIR` | **`25.0`** | 最大飞行倾角限制 25° |
+| `MPC_Z_VEL_MAX_UP` | **`2.0`** | 最大爬升速度 2 m/s |
+| `MPC_XY_VEL_MAX` | **`1.5`** | 自主飞行最大水平速度 1.5 m/s |
 
 ### 3. 启动三维定位并接入飞控
 
