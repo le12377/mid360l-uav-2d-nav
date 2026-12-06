@@ -50,29 +50,61 @@ flowchart LR
 
 ## 复现流程
 
-### 1. 安装依赖与编译
+### 1. 克隆依赖包与编译
 
-除本仓库外，需先在你的 ROS1 工作空间安装以下功能包：
+所有依赖仓库及对应 ROS1 Noetic 分支如下（按顺序克隆到你的工作空间）：
 
-- 雷达驱动：[Livox-SDK2](https://github.com/Livox-SDK/Livox-SDK2) + [livox_ros_driver2](https://github.com/Livox-SDK/livox_ros_driver2)（ROS1 需执行 `./build.sh ROS1`）
-- 三维里程计：[FAST_LIO](https://github.com/hku-mars/FAST_LIO)
-- ROS 标准包：
+| 模块 | 仓库地址 | ROS1 分支 / 说明 |
+|---|---|---|
+| **Livox-SDK2** | `https://github.com/Livox-SDK/Livox-SDK2.git` | `master`（C++ 底层库，需先 `cmake && make install`） |
+| **livox_ros_driver2** | `https://github.com/Livox-SDK/livox_ros_driver2.git` | `master`（使用 `./build.sh ROS1` 编译） |
+| **FAST-LIO2** | `https://github.com/hku-mars/FAST_LIO.git` | `main`（必须带 `--recursive` 拉取 `ikd-Tree`） |
+| **lidar_to_mavros（本仓）** | `https://github.com/le12377/mid360l-uav-2d-nav.git` | `main`（克隆为 `lidar_to_mavros`） |
+| **pointcloud_to_laserscan** | `https://github.com/ros-perception/pointcloud_to_laserscan.git` | **`lunar-devel`**（默认分支为 ROS2，务必指定分支） |
+| **move_base（navigation）** | `https://github.com/ros-planning/navigation.git` | `noetic-devel` |
+| **Cartographer（核心 + ROS）** | `https://github.com/cartographer-project/cartographer.git`<br>`https://github.com/cartographer-project/cartographer_ros.git` | `master`（推荐独立工作空间用 `catkin_make_isolated` 编译） |
+
+**① 编译安装 Livox-SDK2（非 ROS 包，独立目录）：**
 
 ```bash
-sudo apt install ros-noetic-mavros ros-noetic-mavros-extras \
-  ros-noetic-pointcloud-to-laserscan \
-  ros-noetic-cartographer-ros \
-  ros-noetic-navigation
+git clone https://github.com/Livox-SDK/Livox-SDK2.git
+cd Livox-SDK2 && mkdir build && cd build
+cmake .. && make -j$(nproc) && sudo make install
 ```
 
-将本仓库克隆至你的 ROS 工作空间 `src/` 下编译：
+**② 克隆核心 ROS1 功能包到你的工作空间 `src/`：**
 
 ```bash
 cd <your_catkin_ws>/src
+
+# 雷达驱动 + FAST-LIO2 + 本仓（lidar_to_mavros）
+git clone https://github.com/Livox-SDK/livox_ros_driver2.git
+git clone --recursive https://github.com/hku-mars/FAST_LIO.git
 git clone https://github.com/le12377/mid360l-uav-2d-nav.git lidar_to_mavros
-cd <your_catkin_ws>
-catkin_make
+
+# 点云切片 + move_base（也可直接 apt 安装二进制包）
+git clone -b lunar-devel https://github.com/ros-perception/pointcloud_to_laserscan.git
+git clone -b noetic-devel https://github.com/ros-planning/navigation.git
+
+# 先编 livox_ros_driver2（ROS1 专用脚本），再编整个工作空间
+cd livox_ros_driver2 && ./build.sh ROS1
+cd <your_catkin_ws> && catkin_make
 source devel/setup.bash
+```
+
+**③ 克隆并编译 Cartographer（与 MAVROS）：**
+
+```bash
+# Cartographer 源码编译（单独工作空间，需 catkin_make_isolated）
+mkdir -p <carto_ws>/src && cd <carto_ws>/src
+git clone https://github.com/cartographer-project/cartographer.git
+git clone https://github.com/cartographer-project/cartographer_ros.git
+cd <carto_ws> && catkin_make_isolated --install --use-ninja
+source install_isolated/setup.bash
+
+# MAVROS（以及不想源码编译时，切片/Cartographer/move_base 也可直接用 apt 一键装）：
+sudo apt install ros-noetic-mavros ros-noetic-mavros-extras
+# 可选二进制替代：sudo apt install ros-noetic-pointcloud-to-laserscan ros-noetic-cartographer-ros ros-noetic-navigation
 ```
 
 ### 2. 配置雷达网络与飞控参数
