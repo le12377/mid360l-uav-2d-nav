@@ -79,8 +79,8 @@ source devel/setup.bash
 
 **雷达网络（UDP 直连）**：
 
-1. 将机载网口设为静态 IP（默认模板主机 `192.168.1.5/24`，雷达 `192.168.1.12`）。
-2. 按实际 IP 修改 `config/livox/MID360l_config.json` 后覆盖到 `livox_ros_driver2/config/` 下（若使用旧版驱动，对应修改 `MID360s_config.json`）。
+1. 将机载网口设为静态 IP（例如 `192.168.1.5/24`）；雷达出厂默认 IP 为 **`192.168.1.1XX`**（`XX` 为雷达机身序列号后两位）。
+2. 将 `config/livox/MID360l_config.json`（旧版驱动用 `MID360s_config.json`）中 `lidar_configs[].ip` 改为你的实际雷达 IP（`192.168.1.1XX`），`host_ip` 改为机载网口 IP，然后覆盖到 `livox_ros_driver2/config/` 下。
 3. Mid-360L **默认不响应 ICMP `ping`**，连通性以 `/livox/lidar` 是否有数据为准。
 
 **PX4 参数要点**：
