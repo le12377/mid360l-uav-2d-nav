@@ -1,0 +1,23 @@
+<launch>
+  <!-- 可按驱动版本切 msg_MID360l.launch（上游最新版）或 msg_MID360s.launch -->
+  <arg name="lidar_launch" default="msg_MID360l.launch" />
+  <arg name="fcu_url" default="/dev/ttyACM0:921600" />
+  <arg name="rviz" default="false" />
+
+  <include file="$(find mavros)/launch/px4.launch">
+    <arg name="fcu_url" value="$(arg fcu_url)" />
+  </include>
+
+  <include file="$(find livox_ros_driver2)/launch_ROS1/$(arg lidar_launch)" />
+
+  <include file="$(find lidar_to_mavros)/launch/mapping_mid360.launch">
+    <arg name="rviz" value="$(arg rviz)" />
+  </include>
+
+  <node name="lidar_to_mavros" pkg="lidar_to_mavros" type="lidar_to_mavros" output="screen">
+    <param name="odom_topic" value="/Odometry" />
+    <param name="vision_pose_topic" value="/mavros/vision_pose/pose" />
+    <param name="frame_id" value="map" />
+    <param name="publish_rate" value="30.0" />
+  </node>
+</launch>

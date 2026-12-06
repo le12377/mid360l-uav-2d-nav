@@ -1,0 +1,190 @@
+# Mid-360L 三维转二维无人机室内自主导航
+
+基于 **Livox Mid-360L + FAST-LIO2 + Cartographer 2D + move_base + PX4 OFFBOARD** 的小型四旋翼室内无 GPS 自主导航开源实现。
+
+核心思路：**三维感知、二维决策**——FAST-LIO2 解算三维位姿（含 Z 轴定高）直供飞控 EKF2；配准点云按高度切片为二维激光 `/scan`，由 Cartographer 2D 建图定位、move_base（Dijkstra + DWA）规划速度，再经桥接脚本转为 PX4 OFFBOARD 指令飞行。
+
+> **测试平台**：Ubuntu 20.04 + ROS1 Noetic · Orange Pi 5 Max（RK3588）· MicoAir743 V1（PX4 1.13.3）· Livox Mid-360L · 350 mm 轴距四旋翼（约 1.5 kg）
+
+---
+
+## 系统流程
+
+```mermaid
+flowchart LR
+    L["Mid-360L<br/>10Hz点云 + 200Hz IMU"] --> D["livox_ros_driver2<br/>/livox/lidar"]
+    D --> F["FAST-LIO2<br/>laserMapping"]
+    F -->|"/Odometry"| M["lidar_to_mavros<br/>/mavros/vision_pose/pose"]
+    M --> E["PX4 EKF2<br/>定位 + Z轴定高"]
+    F -->|"/cloud_registered_body"| S["pointcloud_to_laserscan<br/>-0.1~0.4m 切片 → /scan"]
+    S --> C["Cartographer 2D<br/>0.10m 栅格 → /map"]
+    C --> N["move_base<br/>Dijkstra + DWA → /cmd_vel"]
+    N --> B["nav_bridge.py<br/>速度旋转 + Z轴P控 + 锁Yaw"]
+    B -->|"/mavros/setpoint_raw/local"| P["PX4 OFFBOARD"]
+```
+
+---
+
+## 仓库结构
+
+| 路径 | 说明 |
+|---|---|
+| `src/lidar_to_mavros.cpp` | FAST-LIO2 `/Odometry` → `/mavros/vision_pose/pose` 位姿转发节点 |
+| `launch/lidar_to_mavros.launch` | 总入口：MAVROS + Livox 驱动 + FAST-LIO2 + 位姿转发 |
+| `launch/mapping_mid360.launch` | FAST-LIO2 轻量化启动配置（适配 RK3588） |
+| `launch/point_to_scan.launch` | 三维点云转二维 `/scan` 切片节点 |
+| `launch/livox_test.launch` | Cartographer 2D 建图定位 + 静态 TF |
+| `launch/move_base.launch` | move_base 全局/局部规划启动入口 |
+| `config/livox/` | 上游 `MID360l_config.json` / `MID360s_config.json` 网络配置模板 |
+| `config/fast_lio/mid360.yaml` | 上游 FAST-LIO2 Mid-360 参数配置 |
+| `config/cartographer/livox_test.lua` | Cartographer 2D 纯激光匹配参数（0.10 m 栅格） |
+| `config/move_base/*.yaml` | 代价地图、Dijkstra 全局规划、DWA 局部规划参数 |
+| `config/waypoints/point.txt` | 航点表（格式：`x y z hover_sec`） |
+| `scripts/nav_bridge.py` | **纯导航桥接节点**（不依赖视觉/舵机，开箱即飞） |
+| `scripts/mission_nav_deliver.py` | 完整任务主控（航点扫描 + 视觉对准 + 舵机投放 + H 标降落） |
+| `scripts/vision_rknn.py` | RK3588 三核 NPU YOLOv8 实时检测节点 |
+| `firmware/pico_servo_main.py` | 树莓派 Pico 360° 舵机控制固件（MicroPython） |
+| `models/116.rknn` | 五类靶标 YOLOv8 INT8 量化模型（640×640） |
+
+---
+
+## 复现流程
+
+### 1. 安装依赖与编译
+
+除本仓库外，需先在你的 ROS1 工作空间安装以下功能包：
+
+- 雷达驱动：[Livox-SDK2](https://github.com/Livox-SDK/Livox-SDK2) + [livox_ros_driver2](https://github.com/Livox-SDK/livox_ros_driver2)（ROS1 需执行 `./build.sh ROS1`）
+- 三维里程计：[FAST_LIO](https://github.com/hku-mars/FAST_LIO)
+- ROS 标准包：
+
+```bash
+sudo apt install ros-noetic-mavros ros-noetic-mavros-extras \
+  ros-noetic-pointcloud-to-laserscan \
+  ros-noetic-cartographer-ros \
+  ros-noetic-navigation
+```
+
+将本仓库克隆至你的 ROS 工作空间 `src/` 下编译：
+
+```bash
+cd <your_catkin_ws>/src
+git clone https://github.com/le12377/mid360l-uav-2d-nav.git lidar_to_mavros
+cd <your_catkin_ws>
+catkin_make
+source devel/setup.bash
+```
+
+### 2. 配置雷达网络与飞控参数
+
+**雷达网络（UDP 直连）**：
+
+1. 将机载网口设为静态 IP（默认模板主机 `192.168.1.5/24`，雷达 `192.168.1.12`）。
+2. 按实际 IP 修改 `config/livox/MID360l_config.json` 后覆盖到 `livox_ros_driver2/config/` 下（若使用旧版驱动，对应修改 `MID360s_config.json`）。
+3. Mid-360L **默认不响应 ICMP `ping`**，连通性以 `/livox/lidar` 是否有数据为准。
+
+**PX4 参数要点**：
+
+- EKF2 位置与高度主源设为外部视觉里程计（`EKF2_AID_MASK` 启用外部视觉位置/偏航，`EKF2_HGT_MODE` 选 Vision），气压计仅作备份；
+- 室内关闭磁罗盘融合；开启 `COM_OBS_AVOID`；建议限倾角 25°、自主水平速度 ≤1.5 m/s，配置通信中断 2 s 自动退出 OFFBOARD 悬停缓降。
+
+### 3. 启动三维定位并接入飞控
+
+```bash
+roslaunch lidar_to_mavros lidar_to_mavros.launch
+# 如使用旧版 livox_ros_driver2，可切换为：
+# roslaunch lidar_to_mavros lidar_to_mavros.launch lidar_launch:=msg_MID360s.launch
+```
+
+另开终端检查话题频率：
+
+```bash
+rostopic hz /livox/lidar                # ~10 Hz
+rostopic hz /livox/imu                  # ~200 Hz
+rostopic hz /Odometry                   # ~10 Hz
+rostopic hz /mavros/vision_pose/pose    # ~30 Hz
+```
+
+手持或推行在场地缓走一圈建立先验点云，确认 `/mavros/local_position/pose` 收敛且高度稳定。
+
+### 4. 启动 3D→2D 切片、Cartographer 2D 与 move_base
+
+按顺序在独立终端启动：
+
+```bash
+# ① 三维点云切片（/cloud_registered_body → /scan，机体系 -0.1~0.4 m）
+roslaunch lidar_to_mavros point_to_scan.launch
+
+# ② Cartographer 2D 建图与定位（纯激光匹配，0.10 m 栅格）
+roslaunch lidar_to_mavros livox_test.launch
+
+# ③ move_base 路径规划（Dijkstra 全局 + DWA 局部，角速度锁 0）
+roslaunch lidar_to_mavros move_base.launch
+```
+
+确认 `/scan`（10 Hz）和 `/map` 正常输出后，即可在 RViz 用 `2D Nav Goal` 测试 `/cmd_vel` 输出。
+
+### 5. 启动飞控桥接执行自主飞行
+
+> **安全提示**：首次调试务必按「台架 → 系留 → 空载 → 满载」推进，遥控器随时保持可一键切回手动接管状态。
+
+**模式 A：纯航点自主导航（推荐先跑通）**
+
+编辑 `config/waypoints/point.txt` 后运行：
+
+```bash
+rosrun lidar_to_mavros nav_bridge.py --takeoff-z 1.2
+```
+
+桥接逻辑：以 `MoveBaseAction` 发送目标，巡航期使用 `type_mask = 2503`（机体系 `/cmd_vel` 旋转至局部系 + Z 轴 P 控 + **绝对偏航锁定**防漂移），到达后切 `type_mask = 2552` 悬停，全程结束后切 `AUTO.LAND`。
+
+**模式 B：完整视觉识别 + 舵机投放任务（可选）**
+
+1. 将 `firmware/pico_servo_main.py` 作为 `main.py` 烧录至树莓派 Pico 并通过 USB 连接机载板；
+2. 分别启动视觉与任务主控：
+
+```bash
+rosrun lidar_to_mavros vision_rknn.py
+rosrun lidar_to_mavros mission_nav_deliver.py
+```
+
+---
+
+## 关键参数速查
+
+- **切片高度带**（`launch/point_to_scan.launch`）：`min_height: -0.1`、`max_height: 0.4`（以雷达为原点的机体系，随机体升降；输入必须为 FAST-LIO2 配准后的 `/cloud_registered_body`）。
+- **TF 树衔接**：`map → camera_init`（静态）+ `camera_init → body`（FAST-LIO2 动态发布）；`move_base` 代价地图 `robot_base_frame` 为 `body`，局部代价地图 `global_frame` 为 `camera_init`（5×5 m、0.01 m 分辨率）。
+- **全局规划切换**：`config/move_base/global_planner_params.yaml` 中 `use_dijkstra: True`，改为 `False` 即切换 A*。
+- **偏航锁定**：DWA `max_vel_theta / min_vel_theta` 均设为 `0.0`，偏航由桥接节点通过 `PositionTarget.yaw = locked_yaw`（`type_mask = 2503`）统一锁死。
+
+---
+
+## 实测结果（8 m × 8 m 室内场地）
+
+| 指标 | 实测表现 |
+|---|---|
+| 水平定位误差 | < 5 cm |
+| 激光 Z 轴定高 | ±3 cm（气压计模式 ±8 cm） |
+| 穿门通过率 | 2/2，最小侧向余量 28 cm |
+| RKNN YOLOv8 推理 | mAP@0.5 = 0.921，三核 NPU 24–26 fps（延迟 ~60 ms） |
+| 视觉修正投放 | 3/3，落点偏差 ≤ 0.35 m |
+| 自主降落 / 单架次 | 偏差 ≤ 10 cm / 约 6.5 min |
+
+---
+
+## 常见报错速查
+
+| 现象 | 处理方式 |
+|---|---|
+| `ping` 雷达 IP 不通 | Mid-360L 默认不回 ICMP，直接看 `rostopic hz /livox/lidar` |
+| FAST-LIO2 无点云输入 | 确认驱动使用 `msg_MID360l.launch`（`xfer_format=1`），勿用 `rviz_*.launch`（`0`） |
+| 切片 `/scan` 有重影 | 确认 `cloud_in` 映射为 `/cloud_registered_body` 且 `mid360.yaml` 开启 `scan_bodyframe_pub_en: true` |
+| `move_base` 报找不到 `body` 帧 | 先确认 FAST-LIO2 正常运行并发布 `camera_init → body` TF |
+| 巡航中机头缓慢偏航 | 保持 `type_mask = 2503`（锁绝对偏航角），不要改回 `1479`（偏航角速率） |
+| 电机加油门机载板重启 | 动力电池（6S）与控制电池（2S）分开供电，只共地、不共正极 |
+
+---
+
+## 致谢
+
+- [Livox-SDK/livox_ros_driver2](https://github.com/Livox-SDK/livox_ros_driver2) · [hku-mars/FAST_LIO](https://github.com/hku-mars/FAST_LIO) · [cartographer_ros](https://github.com/cartographer-project/cartographer_ros) · [ros-planning/navigation](https://github.com/ros-planning/navigation) · [MAVROS](https://github.com/mavlink/mavros)
