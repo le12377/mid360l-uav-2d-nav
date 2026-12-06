@@ -12,7 +12,7 @@ import os
 import actionlib
 import rospy
 from geometry_msgs.msg import PoseStamped, Twist
-from mavros_msgs.msg import PositionTarget
+from mavros_msgs.msg import PositionTarget, State
 from mavros_msgs.srv import CommandBool, SetMode
 from move_base_msgs.msg import MoveBaseAction, MoveBaseGoal
 from tf import transformations
@@ -36,6 +36,7 @@ DEFAULT_WAYPOINT_FILE = _default_waypoint_file()
 class NavBridgeController:
     def __init__(self):
         self.current_position = PoseStamped()
+        self.current_state = State()
         self.now_yaw = 0.0
         self.locked_yaw = 0.0
         self.cmd_vel_data = Twist()
@@ -52,6 +53,7 @@ class NavBridgeController:
         self.setpoint_pub = rospy.Publisher('/mavros/setpoint_raw/local', PositionTarget, queue_size=10)
         rospy.Subscriber('/cmd_vel', Twist, self.cmd_vel_callback)
         rospy.Subscriber('/mavros/local_position/pose', PoseStamped, self.current_position_callback)
+        rospy.Subscriber('/mavros/state', State, self.state_callback)
 
         rospy.wait_for_service('/mavros/set_mode')
         self.set_mode_client = rospy.ServiceProxy('/mavros/set_mode', SetMode)
@@ -68,6 +70,9 @@ class NavBridgeController:
             self.cmd_vel_data = msg
         else:
             rospy.logwarn('Ignored abnormal high speed cmd_vel: (%.2f, %.2f)', msg.linear.x, msg.linear.y)
+
+    def state_callback(self, msg):
+        self.current_state = msg
 
     def current_position_callback(self, msg):
         self.current_position = msg
@@ -112,30 +117,49 @@ class NavBridgeController:
         self.setpoint_pub.publish(sp)
 
     def set_offboard_and_arm(self):
-        cur = self.current_position.pose.position
         rospy.loginfo('Pre-publishing setpoints before OFFBOARD...')
-        for _ in range(100):
+        for _ in range(60):
+            cur = self.current_position.pose.position
             self.send_position_setpoint(cur.x, cur.y, self.target_z)
             self.rate.sleep()
 
-        try:
-            if not self.set_mode_client(custom_mode='OFFBOARD').mode_sent:
-                rospy.logerr('Failed to set OFFBOARD mode.')
-                return False
-            if not self.arm_client(True).success:
-                rospy.logerr('Failed to arm vehicle.')
-                return False
-        except rospy.ServiceException as exc:
-            rospy.logerr('MAVROS service error: %s', exc)
-            return False
-        return True
+        last_req = rospy.Time(0)
+        start = rospy.Time.now()
+        while not rospy.is_shutdown() and (rospy.Time.now() - start).to_sec() < 20.0:
+            cur = self.current_position.pose.position
+            self.send_position_setpoint(cur.x, cur.y, self.target_z)
+            now = rospy.Time.now()
+            if (now - last_req).to_sec() > 1.5:
+                try:
+                    if self.current_state.mode != 'OFFBOARD':
+                        self.set_mode_client(custom_mode='OFFBOARD')
+                    elif not self.current_state.armed:
+                        self.arm_client(True)
+                except rospy.ServiceException as exc:
+                    rospy.logerr('MAVROS service error: %s', exc)
+                last_req = now
+            if self.current_state.mode == 'OFFBOARD' and self.current_state.armed:
+                rospy.loginfo('OFFBOARD enabled and vehicle armed.')
+                return True
+            self.rate.sleep()
+
+        rospy.logerr('Timeout switching to OFFBOARD / arming (mode=%s, armed=%s).',
+                     self.current_state.mode, self.current_state.armed)
+        return False
 
     def takeoff(self, height):
         self.target_z = height
+        self.locked_yaw = self.now_yaw
         if not self.set_offboard_and_arm():
             return False
 
-        rospy.sleep(1.5)
+        # 保持 20 Hz setpoint 流等待 1.5s，避免触发 PX4 OFFBOARD 超时保护
+        wait_start = rospy.Time.now()
+        while not rospy.is_shutdown() and (rospy.Time.now() - wait_start).to_sec() < 1.5:
+            cur = self.current_position.pose.position
+            self.send_position_setpoint(cur.x, cur.y, self.target_z)
+            self.rate.sleep()
+
         self.home_x = self.current_position.pose.position.x
         self.home_y = self.current_position.pose.position.y
         self.locked_yaw = self.now_yaw

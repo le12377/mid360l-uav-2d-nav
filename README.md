@@ -90,20 +90,25 @@ git clone https://github.com/le12377/mid360l-uav-2d-nav.git lidar_to_mavros
 git clone -b lunar-devel https://github.com/ros-perception/pointcloud_to_laserscan.git
 git clone -b noetic-devel https://github.com/ros-planning/navigation.git
 
-# 先编 livox_ros_driver2（ROS1 专用脚本），再编整个工作空间
-cd livox_ros_driver2 && ./build.sh ROS1
-cd <your_catkin_ws> && catkin_make
-source devel/setup.bash
+# FAST_LIO 官方默认依赖旧版 livox_ros_driver，接入 livox_ros_driver2 前需替换包名
+cd FAST_LIO
+sed -i 's/livox_ros_driver/livox_ros_driver2/g' CMakeLists.txt package.xml src/preprocess.h src/preprocess.cpp src/laserMapping.cpp
+
+# 先编 livox_ros_driver2（ROS1 专用脚本，会同步编译同工作空间全部包）
+cd ../livox_ros_driver2 && ./build.sh ROS1
+cd <your_catkin_ws> && source devel/setup.bash
 ```
 
 **③ 克隆并编译 Cartographer（与 MAVROS）：**
 
 ```bash
-# Cartographer 源码编译（单独工作空间，需 catkin_make_isolated）
+# Cartographer 源码编译（Ubuntu 20.04 无二进制 apt 包，需单独工作空间编译）
 mkdir -p <carto_ws>/src && cd <carto_ws>/src
 git clone https://github.com/cartographer-project/cartographer.git
 git clone https://github.com/cartographer-project/cartographer_ros.git
-cd <carto_ws> && catkin_make_isolated --install --use-ninja
+sed -i '/libabsl-dev/d' cartographer/package.xml
+cd <carto_ws> && bash src/cartographer/scripts/install_abseil.sh
+catkin_make_isolated --install --use-ninja -DPYTHON_EXECUTABLE=/usr/bin/python3
 source install_isolated/setup.bash
 
 # MAVROS 及地理坐标数据集（首次必须运行 GeographicLib 脚本，否则 MAVROS 启动报错）
@@ -112,8 +117,8 @@ wget https://raw.githubusercontent.com/mavlink/mavros/master/mavros/scripts/inst
 chmod u+x install_geographiclib_datasets.sh
 sudo ./install_geographiclib_datasets.sh
 
-# 可选：不想源码编译时，切片/Cartographer/move_base 也可直接用 apt 安装二进制包
-# sudo apt install ros-noetic-pointcloud-to-laserscan ros-noetic-cartographer-ros ros-noetic-navigation
+# 可选：切片与 move_base 也可直接用 apt 安装二进制包（Cartographer 仍需源码编译）
+# sudo apt install ros-noetic-pointcloud-to-laserscan ros-noetic-navigation
 ```
 
 > 机载端远程调试（NoMachine）与网络代理（Clash Verge）见隔离目录 [firmware/tools/deb/README.md](firmware/tools/deb/README.md)（`sudo dpkg -i xxx.deb` 安装，`sudo dpkg -r <包名>` 卸载）。
