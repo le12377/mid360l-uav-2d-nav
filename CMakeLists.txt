@@ -34,6 +34,7 @@ add_executable(lidar_to_mavros src/lidar_to_mavros.cpp)
 target_link_libraries(lidar_to_mavros ${catkin_LIBRARIES})
 
 catkin_install_python(PROGRAMS
+  scripts/one_target_nav.py
   scripts/nav_fly.py
   scripts/925.py
   scripts/raceeye.py

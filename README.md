@@ -40,7 +40,8 @@ flowchart LR
 | `config/cartographer/livox_test.lua` | Cartographer 2D 纯激光匹配参数（0.10 m 栅格） |
 | `config/move_base/*.yaml` | 代价地图、Dijkstra 全局规划、DWA 局部规划参数 |
 | `config/waypoints/point.txt` | 航点表（格式：`x y z hover_sec`） |
-| `scripts/nav_fly.py` | **纯导航桥接节点**（不依赖视觉/舵机，开箱即飞） |
+| `scripts/one_target_nav.py` | 单目标点导航测试脚本（发送单个目标点至 `move_base`） |
+| `scripts/nav_fly.py` | **多航点纯导航桥接节点**（不依赖视觉/舵机，开箱即飞） |
 | `scripts/925.py` | 完整任务主控（航点扫描 + 视觉对准 + 舵机投放 + H 标降落） |
 | `scripts/raceeye.py` | RK3588 三核 NPU YOLOv8 实时检测节点 |
 | `firmware/MicoAir743_PX4_1.13.3.px4` | 微空 MicoAir743 V1 实测 PX4 1.13.3 飞控固件（QGC 自定义刷入） |
