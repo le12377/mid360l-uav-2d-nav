@@ -46,8 +46,8 @@ flowchart LR
 | `firmware/MicoAir743_PX4_1.13.3.px4` | 微空 MicoAir743 V1 实测 PX4 1.13.3 飞控固件（QGC 自定义刷入） |
 | `firmware/pico_servo_main.py` | 树莓派 Pico 360° 舵机控制固件（MicroPython） |
 | `models/116.rknn` | 五类靶标 YOLOv8 INT8 量化模型（640×640） |
-| `tools/deb/` | 机载辅助 `.deb`（Clash Verge / NoMachine）隔离存放与一键安装脚本 |
-| `tools/qgc/` | QGroundControl v4.2.6 AppImage 下载与一键启动脚本（含 `qgc.txt`） |
+| `firmware/tools/deb/` | 机载辅助 `.deb`（Clash Verge / NoMachine）隔离存放与一键安装脚本 |
+| `firmware/tools/qgc/` | QGroundControl v4.2.6 AppImage 下载与一键启动脚本（含 `qgc.txt`） |
 
 ---
 
@@ -115,7 +115,7 @@ sudo ./install_geographiclib_datasets.sh
 # sudo apt install ros-noetic-pointcloud-to-laserscan ros-noetic-cartographer-ros ros-noetic-navigation
 ```
 
-> 机载端远程调试（NoMachine）与网络代理（Clash Verge）见隔离目录 [tools/deb/README.md](tools/deb/README.md)（`sudo dpkg -i xxx.deb` 安装，`sudo dpkg -r <包名>` 卸载）。
+> 机载端远程调试（NoMachine）与网络代理（Clash Verge）见隔离目录 [firmware/tools/deb/README.md](firmware/tools/deb/README.md)（`sudo dpkg -i xxx.deb` 安装，`sudo dpkg -r <包名>` 卸载）。
 
 ### 2. 配置雷达网络与飞控参数
 
@@ -127,11 +127,11 @@ sudo ./install_geographiclib_datasets.sh
 
 **PX4 固件与 QGC 参数调试（PX4 v1.13.3）**：
 
-Ubuntu 地面站可通过 `tools/qgc/qgc.txt` 或一键脚本启动 QGroundControl（v4.2.6 AppImage，需清空 `LD_LIBRARY_PATH` 避免与 ROS Qt 库冲突）：
+Ubuntu 地面站可通过 `firmware/tools/qgc/qgc.txt` 或一键脚本启动 QGroundControl（v4.2.6 AppImage，需清空 `LD_LIBRARY_PATH` 避免与 ROS Qt 库冲突）：
 
 ```bash
-# 详见 tools/qgc/qgc.txt，或直接运行自动下载并启动：
-chmod +x tools/qgc/run_qgc.sh && ./tools/qgc/run_qgc.sh
+# 详见 firmware/tools/qgc/qgc.txt，或直接运行自动下载并启动：
+chmod +x firmware/tools/qgc/run_qgc.sh && ./firmware/tools/qgc/run_qgc.sh
 ```
 
 USB 连接飞控后在 **QGroundControl（QGC）** 中操作：
