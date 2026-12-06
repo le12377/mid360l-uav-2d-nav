@@ -1,0 +1,5 @@
+wget https://github.com/mavlink/qgroundcontrol/releases/download/v4.2.6/QGroundControl.AppImage
+chmod +x QGroundControl.AppImage
+
+export LD_LIBRARY_PATH=""
+./QGroundControl.AppImage

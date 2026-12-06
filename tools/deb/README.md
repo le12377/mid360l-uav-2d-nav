@@ -8,7 +8,7 @@
 
 | 软件 | 实测版本文件名 | 协议 | 官方获取地址 |
 |---|---|---|---|
-| **Clash Verge Rev** | `clash-verge_1.7.7_arm64.deb` | GPL-3.0 | https://github.com/clash-verge-rev/clash-verge-rev/releases |
+| **Clash Verge Rev** | `clash-verge_1.7.7_arm64.deb` | GPL-3.0 | https://github.com/clash-verge-rev/clash-verge-rev/releases/download/v1.7.7/clash-verge_1.7.7_arm64.deb |
 | **NoMachine** | `nomachine_9.1.24_6_arm64.deb` | 闭源免费（不可二次分发） | https://downloads.nomachine.com/ |
 
 ## 安装与卸载命令

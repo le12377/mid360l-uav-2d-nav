@@ -47,6 +47,7 @@ flowchart LR
 | `firmware/pico_servo_main.py` | 树莓派 Pico 360° 舵机控制固件（MicroPython） |
 | `models/116.rknn` | 五类靶标 YOLOv8 INT8 量化模型（640×640） |
 | `tools/deb/` | 机载辅助 `.deb`（Clash Verge / NoMachine）隔离存放与一键安装脚本 |
+| `tools/qgc/` | QGroundControl v4.2.6 AppImage 下载与一键启动脚本（含 `qgc.txt`） |
 
 ---
 
@@ -126,7 +127,14 @@ sudo ./install_geographiclib_datasets.sh
 
 **PX4 固件与 QGC 参数调试（PX4 v1.13.3）**：
 
-USB 连接飞控后打开 **QGroundControl（QGC）**：
+Ubuntu 地面站可通过 `tools/qgc/qgc.txt` 或一键脚本启动 QGroundControl（v4.2.6 AppImage，需清空 `LD_LIBRARY_PATH` 避免与 ROS Qt 库冲突）：
+
+```bash
+# 详见 tools/qgc/qgc.txt，或直接运行自动下载并启动：
+chmod +x tools/qgc/run_qgc.sh && ./tools/qgc/run_qgc.sh
+```
+
+USB 连接飞控后在 **QGroundControl（QGC）** 中操作：
 1. （可选）进入 `Vehicle Setup → Firmware`，勾选 `Advanced settings → Custom firmware file`，刷入 `firmware/MicoAir743_PX4_1.13.3.px4`。
 2. 进入 `Vehicle Setup → Parameters`，逐项搜索并设置以下参数，改完后点击右上角 `Tools → Reboot Vehicle` 重启生效：
 
