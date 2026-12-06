@@ -204,7 +204,7 @@ def main():
     parser.add_argument('--takeoff-z', type=float, default=1.2, help='Takeoff altitude in meters')
     args = parser.parse_args(rospy.myargv()[1:])
 
-    rospy.init_node('nav_bridge', anonymous=False)
+    rospy.init_node('navigation_controller', anonymous=False)
     wp_path = args.waypoints or rospy.get_param('~waypoint_file', DEFAULT_WAYPOINT_FILE)
     waypoints = load_waypoints(wp_path)
     rospy.loginfo('Loaded %d waypoints from %s', len(waypoints), wp_path)

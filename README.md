@@ -19,7 +19,7 @@ flowchart LR
     F -->|"/cloud_registered_body"| S["pointcloud_to_laserscan<br/>-0.1~0.4m 切片 → /scan"]
     S --> C["Cartographer 2D<br/>0.10m 栅格 → /map"]
     C --> N["move_base<br/>Dijkstra + DWA → /cmd_vel"]
-    N --> B["nav_bridge.py<br/>速度旋转 + Z轴P控 + 锁Yaw"]
+    N --> B["nav_fly.py / 925.py<br/>速度旋转 + Z轴P控 + 锁Yaw"]
     B -->|"/mavros/setpoint_raw/local"| P["PX4 OFFBOARD"]
 ```
 
@@ -40,9 +40,9 @@ flowchart LR
 | `config/cartographer/livox_test.lua` | Cartographer 2D 纯激光匹配参数（0.10 m 栅格） |
 | `config/move_base/*.yaml` | 代价地图、Dijkstra 全局规划、DWA 局部规划参数 |
 | `config/waypoints/point.txt` | 航点表（格式：`x y z hover_sec`） |
-| `scripts/nav_bridge.py` | **纯导航桥接节点**（不依赖视觉/舵机，开箱即飞） |
-| `scripts/mission_nav_deliver.py` | 完整任务主控（航点扫描 + 视觉对准 + 舵机投放 + H 标降落） |
-| `scripts/vision_rknn.py` | RK3588 三核 NPU YOLOv8 实时检测节点 |
+| `scripts/nav_fly.py` | **纯导航桥接节点**（不依赖视觉/舵机，开箱即飞） |
+| `scripts/925.py` | 完整任务主控（航点扫描 + 视觉对准 + 舵机投放 + H 标降落） |
+| `scripts/raceeye.py` | RK3588 三核 NPU YOLOv8 实时检测节点 |
 | `firmware/MicoAir743_PX4_1.13.3.px4` | 微空 MicoAir743 V1 实测 PX4 1.13.3 飞控固件（QGC 自定义刷入） |
 | `firmware/pico_servo_main.py` | 树莓派 Pico 360° 舵机控制固件（MicroPython） |
 | `models/116.rknn` | 五类靶标 YOLOv8 INT8 量化模型（640×640） |
@@ -195,7 +195,7 @@ roslaunch lidar_to_mavros move_base.launch
 编辑 `config/waypoints/point.txt` 后运行：
 
 ```bash
-rosrun lidar_to_mavros nav_bridge.py --takeoff-z 1.2
+rosrun lidar_to_mavros nav_fly.py --takeoff-z 1.2
 ```
 
 桥接逻辑：以 `MoveBaseAction` 发送目标，巡航期使用 `type_mask = 2503`（机体系 `/cmd_vel` 旋转至局部系 + Z 轴 P 控 + **绝对偏航锁定**防漂移），到达后切 `type_mask = 2552` 悬停，全程结束后切 `AUTO.LAND`。
@@ -206,8 +206,8 @@ rosrun lidar_to_mavros nav_bridge.py --takeoff-z 1.2
 2. 分别启动视觉与任务主控：
 
 ```bash
-rosrun lidar_to_mavros vision_rknn.py
-rosrun lidar_to_mavros mission_nav_deliver.py
+rosrun lidar_to_mavros raceeye.py
+rosrun lidar_to_mavros 925.py
 ```
 
 ---
