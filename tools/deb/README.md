@@ -16,9 +16,12 @@
 > 注意：`dpkg -i` 是**安装**（install），`dpkg -r` 是**卸载**（remove）。
 
 ```bash
-# 方式一：使用隔离脚本一键安装本目录内全部 .deb（自动补齐依赖）
+# 方式一：使用隔离脚本按指定实测版本安装（自动拉取 Clash Verge 1.7.7；NoMachine 需手动放入本目录）
 chmod +x install_tools.sh
 ./install_tools.sh install
+
+# 如需覆盖版本号：
+# CLASH_VERGE_VERSION=1.7.7 NOMACHINE_VERSION=9.1.24_6 ./install_tools.sh install
 
 # 方式二：手动单个安装
 sudo dpkg -i clash-verge_1.7.7_arm64.deb
