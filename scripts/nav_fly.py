@@ -17,9 +17,20 @@ from mavros_msgs.srv import CommandBool, SetMode
 from move_base_msgs.msg import MoveBaseAction, MoveBaseGoal
 from tf import transformations
 
-DEFAULT_WAYPOINT_FILE = os.path.normpath(
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'config', 'waypoints', 'point.txt')
-)
+def _default_waypoint_file():
+    rel = os.path.normpath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'config', 'waypoints', 'point.txt')
+    )
+    if os.path.isfile(rel):
+        return rel
+    try:
+        import rospkg
+        return os.path.join(rospkg.RosPack().get_path('lidar_to_mavros'), 'config', 'waypoints', 'point.txt')
+    except Exception:
+        return rel
+
+
+DEFAULT_WAYPOINT_FILE = _default_waypoint_file()
 
 
 class NavBridgeController:
