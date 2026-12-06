@@ -14,8 +14,7 @@
   <node name="cartographer_occupancy_grid_node" pkg="cartographer_ros"
         type="cartographer_occupancy_grid_node" args="-resolution 0.10" />
 
-  <node pkg="tf" type="static_transform_publisher" name="map_to_odom"
-        args="0 0 0 0 0 0 map odom 100" />
+  <!-- map -> odom 由 Cartographer (provide_odom_frame=true) 发布，此处仅保留 camera_init/base_link 静态变换 -->
   <node pkg="tf" type="static_transform_publisher" name="map_to_camera_init"
         args="0 0 0 0 0 0 map camera_init 100" />
   <node pkg="tf" type="static_transform_publisher" name="camera_init_to_base_link"
