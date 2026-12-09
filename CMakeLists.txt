@@ -36,8 +36,6 @@ target_link_libraries(lidar_to_mavros ${catkin_LIBRARIES})
 catkin_install_python(PROGRAMS
   scripts/one_target_nav.py
   scripts/nav_fly.py
-  scripts/925.py
-  scripts/raceeye.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )
 

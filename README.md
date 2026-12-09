@@ -19,7 +19,7 @@ flowchart LR
     F -->|"/cloud_registered_body"| S["pointcloud_to_laserscan<br/>-0.1~0.4m 切片 → /scan"]
     S --> C["Cartographer 2D<br/>0.10m 栅格 → /map"]
     C --> N["move_base<br/>Dijkstra + DWA → /cmd_vel"]
-    N --> B["nav_fly.py / 925.py<br/>速度旋转 + Z轴P控 + 锁Yaw"]
+    N --> B["nav_fly.py<br/>速度旋转 + Z轴P控 + 锁Yaw"]
     B -->|"/mavros/setpoint_raw/local"| P["PX4 OFFBOARD"]
 ```
 
@@ -41,12 +41,9 @@ flowchart LR
 | `config/move_base/*.yaml` | 代价地图、Dijkstra 全局规划、DWA 局部规划参数 |
 | `config/waypoints/point.txt` | 航点表（格式：`x y z hover_sec`） |
 | `scripts/one_target_nav.py` | 单目标点导航测试脚本（发送单个目标点至 `move_base`） |
-| `scripts/nav_fly.py` | **多航点纯导航桥接节点**（不依赖视觉/舵机，开箱即飞） |
-| `scripts/925.py` | 完整任务主控（航点扫描 + 视觉对准 + 舵机投放 + H 标降落） |
-| `scripts/raceeye.py` | RK3588 三核 NPU YOLOv8 实时检测节点 |
+| `scripts/nav_fly.py` | **多航点纯导航桥接节点**（读取航点表，开箱即飞） |
 | `firmware/MicoAir743_PX4_1.13.3.px4` | 微空 MicoAir743 V1 实测 PX4 1.13.3 飞控固件（QGC 自定义刷入） |
-| `firmware/pico_servo_main.py` | 树莓派 Pico 360° 舵机控制固件（MicroPython） |
-| `models/116.rknn` | 五类靶标 YOLOv8 INT8 量化模型（640×640） |
+| `models/116.rknn` | 示例 YOLOv8 INT8 RKNN 量化模型（640×640，可配合 [yolo-on-rk3588](https://github.com/le12377/yolo-on-rk3588) 进行 RK3588 NPU 推理测试） |
 | `firmware/tools/deb/` | 机载辅助 `.deb`（Clash Verge / NoMachine）隔离存放与一键安装脚本 |
 | `firmware/tools/qgc/` | QGroundControl v4.2.6 AppImage 下载与一键启动脚本（含 `qgc.txt`） |
 
@@ -196,7 +193,7 @@ roslaunch lidar_to_mavros move_base.launch
 
 > **安全提示**：首次调试务必按「台架 → 系留 → 空载 → 满载」推进，遥控器随时保持可一键切回手动接管状态。
 
-**模式 A：纯航点自主导航（推荐先跑通）**
+**多航点自主导航（推荐）**
 
 编辑 `config/waypoints/point.txt` 后运行：
 
@@ -206,14 +203,10 @@ rosrun lidar_to_mavros nav_fly.py --takeoff-z 1.2
 
 桥接逻辑：以 `MoveBaseAction` 发送目标，巡航期使用 `type_mask = 2503`（机体系 `/cmd_vel` 旋转至局部系 + Z 轴 P 控 + **绝对偏航锁定**防漂移），到达后切 `type_mask = 2552` 悬停，全程结束后切 `AUTO.LAND`。
 
-**模式 B：完整视觉识别 + 舵机投放任务（可选）**
-
-1. 将 `firmware/pico_servo_main.py` 作为 `main.py` 烧录至树莓派 Pico 并通过 USB 连接机载板；
-2. 分别启动视觉与任务主控：
+如需先验证单目标点闭环，也可单独运行：
 
 ```bash
-rosrun lidar_to_mavros raceeye.py
-rosrun lidar_to_mavros 925.py
+rosrun lidar_to_mavros one_target_nav.py
 ```
 
 ---
@@ -234,8 +227,6 @@ rosrun lidar_to_mavros 925.py
 | 水平定位误差 | < 5 cm |
 | 激光 Z 轴定高 | ±3 cm（气压计模式 ±8 cm） |
 | 穿门通过率 | 2/2，最小侧向余量 28 cm |
-| RKNN YOLOv8 推理 | mAP@0.5 = 0.921，三核 NPU 24–26 fps（延迟 ~60 ms） |
-| 视觉修正投放 | 3/3，落点偏差 ≤ 0.35 m |
 | 自主降落 / 单架次 | 偏差 ≤ 10 cm / 约 6.5 min |
 
 ---
